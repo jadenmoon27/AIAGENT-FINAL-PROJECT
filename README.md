@@ -1,94 +1,28 @@
-# AI Agents Final Project
+# World Models for Multi-Agent Coordination
 
-Final project for **COSC 89.34 – AI Agents** 
+**Dartmouth College · COSC 89.34 AI Agents · Team project**  
+Alexander Almanza, Jaden Moon, and Arthur Ufongene
 
-## Team
-- Alexander Almanza
-- Jaden Moon
-- Arthur Ufongene
+Can an agent use prediction errors to recognize a teammate’s strategy? In a two-agent landmark task, we identified the partner’s policy in **458 of 500 episodes (91.6%)** after ten steps. A separate experiment on Minecraft demonstrations tested how shared training data affects agreement between models.
 
-## Overview
+[Teamwork experiment](world_models_ad_hoc_teamwork/README.md) · [Results and limitations](world_models_ad_hoc_teamwork/RESULTS.md) · [MineRL notebooks](world_model_alignment/README.md)
 
-This repository contains two complementary experiments about **world models in multi-agent systems**.
+## Recognizing an unfamiliar teammate
 
-The first studies **world-model alignment**: whether two agents need compatible internal dynamics models in order to predict the future consistently. The second studies **world models as convention detectors**: whether a world model trained on multi-agent trajectory data can identify a partner’s behavioral convention and support ad hoc teamwork.
+Two agents earn a bonus for covering separate landmarks at the same time. We trained two world models with the same observing agent and a different partner policy in each. At test time, we selected the model with the smaller cumulative error in predicting the partner’s relative position.
 
-Together, the project asks a broader question:
+<p align="center">
+  <img src="world_models_ad_hoc_teamwork/outputs/figures/fig1_identification_curve.png" width="650" alt="Partner identification rises from 53.6% at one step to 91.6% at ten and 98.6% at twenty with ego-matched models. The baseline stays close to 50%.">
+</p>
 
-> How do learned world models affect coordination between agents?
+Holding the observing agent’s policy fixed during training raised [ten-step accuracy](world_models_ad_hoc_teamwork/outputs/results/crossplay_identification_results.json) from **52.0% to 91.6%**. Chance was 50%.
 
----
+Did recognition help the team? [Switching policies](world_models_ad_hoc_teamwork/RESULTS.md#policy-switching) after ten steps improved mean return by 2.639 over always using policy A. Always using policy B achieved the highest mean return. Giving both agents the same world model for planning produced no consistent advantage.
 
-## Repository Structure
+## Predicting the same future
 
-```text
-AIAGENT_FINAL_PROJECT
-│
-├── world_model_alignment/
-│   Dreamer-style world model experiments on MineRL
-│
-└── world_models_ad_hoc_teamwork/
-    Convention detection and ad hoc teamwork experiments
-```
-## Part 1: World Model Alignment
+We trained pairs of Dreamer-style models on MineRL ObtainDiamond demonstrations. With the same starting state and actions, models trained on identical data disagreed **38.5% less at ten steps** than models trained on disjoint data. The [rollout evaluation](world_model_alignment/06_rollout_evaluation.ipynb) measures agreement between predictions. Agreement on which action to take showed no consistent improvement.
 
-The `world_model_alignment/` folder contains experiments using Dreamer-style world models trained on the **MineRL ObtainDiamond** dataset.
+## Project credit
 
-Two world models are trained while varying how much training data they share. This is controlled by an overlap parameter:
-
-- `alpha = 0` → no shared training data
-- `alpha = 1` → identical training data
-- intermediate values → partial overlap
-
-The two models are then rolled forward from the same initial state under the same action sequence, and their predicted future states are compared. The main metric is **predictive disagreement**.
-
-### Main result
-
-More shared training experience leads to much lower disagreement between world models.
-
-| Horizon | alpha = 0 | alpha = 1 | Reduction |
-|--------|-----------|-----------|-----------|
-| 1      | 0.280     | 0.142     | 49%       |
-| 5      | 0.401     | 0.239     | 40%       |
-| 10     | 0.410     | 0.252     | 38%       |
-| 20     | 0.420     | 0.265     | 37%       |
-
-This shows that shared experience makes learned dynamics models substantially more compatible. A repair experiment also shows that misalignment can be partially reduced by fine-tuning one model on a small amount of shared calibration data.
-
----
-
-## Part 2: Convention Detection in Ad Hoc Teamwork
-
-The `world_models_ad_hoc_teamwork/` folder contains experiments studying whether world models implicitly encode partner conventions in a cooperative multi-agent setting.
-
-The main idea is that independently trained populations often develop different coordination conventions. A world model trained on trajectory data may capture those differences, allowing an agent to identify which kind of partner it is interacting with.
-
-The main contribution in this part is an **ego-matched training protocol** that isolates partner-convention information from ego-policy noise.
-
-### Main result
-
-- Naive partner identification: approximately **50%** (chance)
-- Ego-matched identification after 10 steps: **91.6%**
-
-This identification is useful for coordination: once the partner’s convention is identified, the agent can switch to the matching policy and achieve performance statistically indistinguishable from oracle behavior.
-
-A further result is that simply planning directly with aligned world models does **not** reliably improve coordination. The main benefit comes from convention detection and policy adaptation, not shared imagination alone.
-
----
-
-## Why These Two Experiments Belong Together
-
-These two folders study different aspects of the same big idea.
-
-- `world_model_alignment/` shows that shared experience controls predictive compatibility
-- `world_models_ad_hoc_teamwork/` shows that world models can encode socially meaningful structure such as partner conventions
-
-Taken together, the repository argues that world models matter in multi-agent systems not just because they predict the environment, but because they shape how agents relate to one another in cooperative settings.
-
----
-
-## Notes
-
-This repository is organized for the final project submission. Large datasets and heavyweight model artifacts may not be included directly.
-
-For more details on each experiment, see the README inside each folder.
+Jaden Moon’s role included planning the training data and computing requirements. He assembled the team’s notebooks, scripts, and recorded results in this repository.

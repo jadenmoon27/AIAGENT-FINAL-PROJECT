@@ -1,118 +1,63 @@
-# World Models as Implicit Convention Detectors for Ad Hoc Teamwork
+# Partner identification in ad hoc teamwork
 
-Two agents. Two landmarks. Neither knows what conventions the other has learned.
-Can world models trained on past trajectories tell you who your partner is — and
-does knowing help?
+[Project overview](../README.md) · [Results and limitations](RESULTS.md) · [Saved measurements](outputs/results/) · [Figures](outputs/figures/)
 
-The answer is yes, but only with the right training protocol.
+Two agents have 25 steps to cover two landmarks. An agent starts with policy A and encounters a partner using either A or B. Can it identify the partner quickly enough to choose a compatible policy?
 
-## Overview
+At ten steps, the agent identified the partner correctly in **458 of 500 episodes**. Switching based on that prediction improved mean return over always using A. Always using B gave the highest mean return in this evaluation.
 
-We train PPO policies in two populations (Pop-A, Pop-B) on a coupled coordination
-task. Convention mismatch between populations produces a significant coordination
-penalty (gap = 3.28, p = 0.0004). We then ask: can a world model identify an
-unknown partner's convention from a short observation window, and is that
-identification accurate enough to drive real coordination improvements?
-
-The key finding: a naive WM comparison gives chance-level identification. The
-**ego-matched training protocol** we introduce reaches 91.6% accuracy at K=10
-steps and, acting on that identification via policy switching, achieves a
-coordination gain statistically indistinguishable from oracle performance
-(p = 0.0002 vs no-adaptation baseline, p = 0.247 vs oracle).
-
----
-
-## Environment
-
-`coord_env` is a custom 2-agent coordination environment built on PettingZoo MPE.
+## Task and model
 
 <p align="center">
-  <img src="outputs/figures/env_screenshot.png" width="320" alt="coord_env mid-episode">
+  <img src="outputs/figures/env_screenshot.png" width="300" alt="Two agents moving toward separate landmarks in the coordination environment.">
 </p>
 
-**Agents** (circles) must each reach and hold a **landmark** (stars). Two mechanics
-create genuine interdependence:
+The [PettingZoo environment](coord_env.py) rewards the agents for reaching different landmarks simultaneously. Both agents must come within 0.3 units of their assigned landmark to earn the bonus. Each agent can move in four directions or stay still.
 
-- **Simultaneous coverage reward.** The full bonus fires only when *both* agents are
-  within `COVER_RADIUS=0.3` of their respective landmarks at the same time. Arriving
-  alone earns nothing. Coordination timing matters.
+A [world model](train_world_models.py) predicts the observing agent’s next ten-dimensional observation from both current observations and the observing agent’s action. The partner’s action is hidden. The last two predicted coordinates give the partner’s relative position.
 
-- **Momentum coupling.** Agents within `DRAG_RADIUS=0.4` of each other exchange a
-  fraction of velocity. An agent's trajectory is physically influenced by its
-  partner's movement, making each population's dynamics distinct.
+## Why hold one policy fixed?
 
-- **Symmetric initialization.** Landmarks are placed equidistant from the agents'
-  mean position, forcing each episode to require symmetry-breaking — which landmark
-  does each agent go to?
-
-**Observation** (10-dim, egocentric): `vel(2) + pos(2) + lm_rel(4) + other_rel(2)`
-**Actions**: 5 discrete (stay, left, right, up, down)
-**Episode length**: 25 steps
-
-Two PPO populations trained from different random seeds develop different implicit
-conventions — primarily in movement timing and momentum patterns rather than fixed
-landmark preferences. These conventions are subtle enough that end-state analysis
-alone cannot detect them, yet the world model encodes them with enough fidelity to
-enable near-oracle partner identification.
-
----
-
-## Ego-Matched World Models
+A baseline compares models trained on pairs A/A and B/B. Both agents’ policies change between training sets. Our **ego-matched** comparison uses A/A and A/B, so the observing agent always uses A. We predict the partner’s identity by selecting the model with the lower cumulative prediction error.
 
 <p align="center">
-  <img src="outputs/figures/ego_matching_diagram.png" width="700" alt="Ego-matching diagram">
+  <img src="outputs/figures/ego_matching_diagram.png" width="700" alt="The baseline changes both policies between training sets. Ego matching keeps the observer on policy A and varies the partner.">
 </p>
 
-A world model takes `(obs_self, obs_partner, action_self)` and predicts `next_obs_self`.
-Since the partner's action is not in the input, the model must implicitly encode what
-the partner will do — learning the partner's convention from training data.
+## Inspect the results without training
 
-The naive approach compares WM-A (trained on A-ego, A-partner) against WM-B (trained
-on B-ego, B-partner). When the ego is always Pop-A, WM-B is out-of-distribution on
-the ego observations — so ego mismatch noise drowns any partner convention signal.
-Both WMs give ~50% identification accuracy regardless of how long you observe.
-
-**The fix:** train WM-AA and WM-AB both with Pop-A ego data, varying only the partner
-population. Both WMs are always in-distribution for the ego. Any prediction error
-difference between them is pure partner convention signal.
-
----
-
-## Pipeline
-
-```
-train_policies.py               # Train Pop-A and Pop-B PPO policies
-collect_trajectories.py         # Collect (obs_self, obs_partner, action, next_obs) data
-train_world_models.py           # Train ego-matched WMs (WM-AA, WM-AB, WM-BB, WM-BA)
-run_crossplay_experiment.py     # Measure cross-play gap
-run_crossplay_identification.py # Partner identification accuracy curve
-run_adaptive_identification.py  # Identification → policy switching → coordination gain
-run_wm_only_agent.py            # WM-as-planner alignment experiment
-run_simple_spread_contrast.py   # Negative control (no conventions)
-make_figures.py                 # Generate all paper figures
-```
-
-Run steps in order. Each script saves results to `outputs/results/`.
-
-## Setup
+The [identification counts](outputs/results/crossplay_identification_results.json) and [policy returns](outputs/results/adaptive_identification_results.json) are included. Run these commands from this directory in a Python environment to regenerate the four numbered plots. The script overwrites the corresponding PNGs and PDFs in `outputs/figures/`.
 
 ```bash
-pip install -r requirements.txt
+python -m pip install numpy matplotlib
+python make_figures.py
 ```
 
-Tested with Python 3.10, PyTorch 2.0, PettingZoo 1.24.
+Figures 1–3 use the saved JSON files. The script includes fixed annotations, sample counts, and comparison values for figure 4. Review those constants before plotting a new run. The [results tables](RESULTS.md) distinguish the observation features used in each comparison.
 
----
+## Run the experiments
 
-## Results
+Use a fresh Python 3.10 environment. The code imports `pettingzoo.mpe` from the PettingZoo 1.24 series used for the project. The saved results are included, and the commands below generate new policies, trajectories, and world models. Run in a separate copy to preserve the original results.
 
-See [RESULTS.md](RESULTS.md) for full results with tables and interpretation.
+```bash
+python -m pip install -r requirements.txt "pettingzoo[mpe]==1.24.*"
+python train_policies.py
+python collect_trajectories.py
+python train_world_models.py
+python run_crossplay_experiment.py
+python run_crossplay_identification.py
+python run_adaptive_identification.py
+python run_wm_only_agent.py
+python run_simple_spread_contrast.py
+```
 
-| Metric | coord_env | simple_spread |
-|---|---|---|
-| Convention Divergence Score | 152× noise floor | 1.01× noise floor |
-| Partner ID — naive WMs (K=10) | 52.4% | 50.0% |
-| Partner ID — ego-matched (K=10) | **91.6%** | 50.0% |
-| Adaptive switching (K=10) | +2.639, p=0.0002 | — |
-| Adaptive vs Oracle (K=10) | p=0.247 (n.s.) | — |
+| Stage | What to look for |
+| --- | --- |
+| [Policy training](train_policies.py) | Four PPO seeds by default. The script selects two policies by their landmark assignment differences and saves them as A and B in `outputs/policies/`. |
+| [Trajectory collection](collect_trajectories.py) and [model training](train_world_models.py) | Self-play trajectories in `outputs/trajectories/` and the two baseline models in `outputs/world_models/`. |
+| [Cross-play](run_crossplay_experiment.py) | Returns for same-policy and mixed-policy pairs. |
+| [Identification](run_crossplay_identification.py) | The script trains AA, AB, BB, and BA models and records correct predictions by observation window. Run this before switching or planning. |
+| [Switching](run_adaptive_identification.py) and [planning](run_wm_only_agent.py) | Episode returns in `outputs/results/` for two ways of using the models. |
+| [Random-policy comparison](run_simple_spread_contrast.py) | An independent experiment in `simple_spread_v3` with outputs under `outputs/simple_spread/`. |
 
+The scripts sample actions and train new models, so results can vary across runs. The [evaluation notes](RESULTS.md#scope-of-the-evidence) explain the policy selection and seed reuse.

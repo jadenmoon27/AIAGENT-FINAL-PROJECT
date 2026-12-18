@@ -1,138 +1,47 @@
-# World Model Alignment
+# World model alignment on MineRL
 
-This folder contains experiments studying whether **alignment between learned world models** affects predictive consistency between agents.
+[Project overview](../README.md) · [Rollout evaluation](06_rollout_evaluation.ipynb) · [Saved plots and tables](09_generate_plots_and_tables.ipynb)
 
-## Core Question
+How much do two models agree about the future when they learn from different demonstrations? We trained pairs of Dreamer-style recurrent state-space models on MineRL ObtainDiamond. For each of three seeds, we fixed model A’s 12 training shards and varied how many of those shards model B shared. The five overlap levels were 0%, 25%, 50%, 75%, and 100%.
 
-If two agents use learned dynamics models, is it enough that each model is useful on its own?
+## What changed with overlap
 
-Or do the models also need to **agree with each other** about how the environment evolves?
+Both models received the same initial state and action sequence. At each horizon, we measured the mean squared difference between their predicted 28-dimensional normalized states. The table shows the two endpoints of the sweep, averaged across seeds. Reductions use the unrounded means.
 
----
+| Steps ahead | No shared shards | All shards shared | Reduction in disagreement |
+| ---: | ---: | ---: | ---: |
+| 1 | 0.280 | 0.142 | 49.2% |
+| 2 | 0.373 | 0.210 | 43.7% |
+| 5 | 0.401 | 0.239 | 40.4% |
+| 10 | 0.410 | 0.252 | 38.5% |
+| 20 | 0.420 | 0.265 | 36.9% |
 
-## Setup
+At ten steps, disagreement on background transitions fell from 0.410 to 0.253. On reward-bearing transitions, it fell from 0.094 to 0.071. The [evaluation notebook](06_rollout_evaluation.ipynb) also reports each model’s error against the observed state, since two models can agree on an inaccurate prediction.
 
-We train **two Dreamer-style world models** on the **MineRL ObtainDiamond** dataset.
+**Action selection.** We separately measured how often the two models chose the same candidate action. Mean agreement ranged from 16.2% to 24.6% across overlap levels, with no consistent increase. These demonstrations let us compare predictions and action choices. Measuring team performance requires an [interactive task](../world_models_ad_hoc_teamwork/README.md).
 
-Each model predicts:
-- next observation
-- reward
-- continuation / termination
+**Fine-tuning.** Starting with disjoint training data, we fine-tuned model B on shared calibration sequences. The smallest ten-step disagreement in this sweep occurred at 5,000 sequences.
 
-To control alignment, we vary how much training data the two models share.
+| Calibration sequences | 0 | 2,000 | 5,000 | 10,000 |
+| --- | ---: | ---: | ---: | ---: |
+| Ten-step disagreement | 0.410 | 0.392 | 0.383 | 0.385 |
 
-### Overlap parameter
+## Reading and running the notebooks
 
-- `alpha = 0` → completely different training trajectories
-- `alpha = 1` → identical training trajectories
-- `alpha = 0.25, 0.5, 0.75` → partial overlap
+The notebooks include saved outputs. Open [notebook 09](09_generate_plots_and_tables.ipynb) to inspect the plots without training the models.
 
-Higher `alpha` means the two models are trained on more similar experience.
+A full run requires the original preprocessed demonstrations and storage for checkpoints. The repository omits both. The notebooks expect 30 `shard_*.npz` files with fields `obs` (20 values per step), `mainhand` (8), `action` (15), `reward`, and `done`. Notebook 01 shows an example. The repository starts with these shards and omits the raw-data conversion step.
 
----
+Use a Google Colab runtime with NumPy, PyTorch, Matplotlib, pandas, and tqdm. Mount Drive and set the project paths in each notebook to the same writable directory. The default root is `/content/drive/MyDrive/AIAGENT_FINAL`, with data in `obtain_diamond_v3_fixdone/`. Notebook 05 assumes Drive is already mounted. Keep the generated sequence indices, checkpoints, and metrics between stages.
 
-## Metric
-
-We measure **predictive disagreement**.
-
-Procedure:
-1. start from the same real state
-2. apply the same action sequence
-3. let both models simulate the future
-4. compare their predicted states
-
-Disagreement is the MSE between the two predicted states after horizon `H`.
-
-### Rollout horizons
-
-- `H = 1`
-- `H = 5`
-- `H = 10`
-- `H = 20`
-
-Longer horizons are harder because prediction errors compound over time.
-
----
-
-## Main Results
-
-Shared training experience strongly reduces disagreement.
-
-| Horizon | alpha = 0 | alpha = 1 | Reduction |
-|--------|-----------|-----------|-----------|
-| 1      | 0.280     | 0.142     | 49%       |
-| 5      | 0.401     | 0.239     | 40%       |
-| 10     | 0.410     | 0.252     | 38%       |
-| 20     | 0.420     | 0.265     | 37%       |
-
-### Interpretation
-
-- More overlap → more aligned world models
-- More aligned models → less predictive divergence
-- Disagreement grows with horizon, but alignment reduces it consistently
-
----
-
-## Milestone vs Background Analysis
-
-We also separate disagreement into:
-
-- **milestone transitions**: important reward-bearing events
-- **background transitions**: ordinary environment dynamics
-
-At horizon 10:
-
-- milestone disagreement: `0.094 → 0.071`
-- background disagreement: `0.410 → 0.253`
-
-Most disagreement comes from ordinary background dynamics rather than major task events.
-
----
-
-## Coordination Proxy
-
-We also test a simple planning-based coordination proxy:
-- each model evaluates candidate actions
-- we measure how often both models choose the same action
-
-This signal is noisy and less reliable than predictive disagreement, so the main conclusion of this folder is based on rollout disagreement.
-
----
-
-## Repair Experiment
-
-We test whether misalignment can be repaired by fine-tuning one model on small amounts of shared data.
-
-| Shared sequences | Disagreement |
-|------------------|--------------|
-| 0                | 0.410        |
-| 2000             | 0.392        |
-| 5000             | 0.383        |
-| 10000            | 0.385        |
-
-This shows that alignment can be **partially recovered** through shared experience.
-
----
-
-## Main Takeaways
-
-- Training overlap strongly affects world-model alignment
-- Alignment strongly affects predictive agreement
-- Misalignment becomes worse over longer rollout horizons
-- Shared calibration data can partially repair misalignment
-
----
-
-## Notebook Order
-
-Run notebooks in this order:
-
-1. `01_dataset_exploration.ipynb`
-2. `02_sequence_dataset_builder.ipynb`
-3. `03_train_baseline_world_model.ipynb`
-4. `04_train_rssm_dreamer_world_model.ipynb`
-5. `05_alignment_experiment_sweep.ipynb`
-6. `06_rollout_evaluation.ipynb`
-7. `07_coordination_proxy_analysis.ipynb`
-8. `08_alignment_repair_experiment.ipynb`
-9. `09_generate_plots_and_tables.ipynb`
+| Order | Notebook | Purpose |
+| ---: | --- | --- |
+| 01 | [Dataset exploration](01_dataset_exploration.ipynb) | Inspect fields, shards, and episode boundaries |
+| 02 | [Sequence builder](02_sequence_dataset_builder.ipynb) | Split shards and index training and evaluation sequences |
+| 03 | [Baseline world model](03_train_baseline_world_model.ipynb) | Train a multilayer perceptron |
+| 04 | [Recurrent world model](04_train_rssm_dreamer_world_model.ipynb) | Train and evaluate the Dreamer-style model |
+| 05 | [Overlap sweep](05_alignment_experiment_sweep.ipynb) | Train pairs across five overlap levels and three seeds |
+| 06 | [Rollout evaluation](06_rollout_evaluation.ipynb) | Compare model predictions with each other and with observations |
+| 07 | [Action agreement](07_coordination_proxy_analysis.ipynb) | Compare candidate action choices |
+| 08 | [Fine-tuning](08_alignment_repair_experiment.ipynb) | Evaluate shared calibration data |
+| 09 | [Plots and tables](09_generate_plots_and_tables.ipynb) | Summarize the saved metrics |
